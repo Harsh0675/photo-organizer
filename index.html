@@ -189,9 +189,17 @@ function render(){
 
 const msg=t=>$("msg").textContent=t;
 async function saveFile(name,data){
-  const dl=await claude.use("downloads");
-  if(!dl){msg("Downloads aren't available in this view.");return false}
-  try{await dl.save({filename:name,data});return true}catch(e){msg("Save was cancelled or failed.");return false}
+  // Inside Claude: use the platform's download capability.
+  if(typeof claude!=="undefined"){
+    const dl=await claude.use("downloads");
+    if(!dl){msg("Downloads aren't available in this view.");return false}
+    try{await dl.save({filename:name,data});return true}catch(e){msg("Save was cancelled or failed.");return false}
+  }
+  // Anywhere else (e.g. GitHub Pages): a normal browser download.
+  const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:"text/plain"}));
+  const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+  return true;
 }
 
 $("zip").onclick=async()=>{
