@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photo & File Organizer</title>
+<meta name="claude:search" content="A browser tool that scans a folder of photos and files and previews how they would be sorted by date and type. Pick or drop a folder, review the plan with thumbnails, then download a ZIP or a move script. Also known as a photo sorter or file cleanup tool.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1d1d1b;--mute:#6f6e68;--line:#e2e0d8;--acc:#2f6f5e;--accbg:#e4f0ec;--warn:#b4531f}
+@media(prefers-color-scheme:dark){:root{--bg:#161715;--card:#1f2120;--ink:#ecebe5;--mute:#9a998f;--line:#32342f;--acc:#6cc3a9;--accbg:#22342f;--warn:#e89868}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:24px;margin:0 0 4px}p.sub{color:var(--mute);margin:0 0 20px}
+#drop{border:2px dashed var(--line);border-radius:14px;background:var(--card);padding:34px;text-align:center;transition:.15s}
+#drop.over{border-color:var(--acc);background:var(--accbg)}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:9px;cursor:pointer}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#opts{margin:16px 0;display:flex;gap:18px;flex-wrap:wrap;color:var(--mute)}
+#opts label{display:flex;gap:6px;align-items:center}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+.stat b{display:block;font-size:20px}.stat span{color:var(--mute);font-size:12px}
+.folder{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:10px 0;overflow:hidden}
+.folder summary{padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;font-weight:600}
+.folder summary small{color:var(--mute);font-weight:400}
+.files{padding:6px 14px 12px;border-top:1px solid var(--line)}
+.f{display:flex;gap:10px;align-items:center;padding:4px 0;font-size:13px}
+.f img{width:36px;height:36px;object-fit:cover;border-radius:5px;background:var(--line)}
+.f .ph{width:36px;height:36px;border-radius:5px;background:var(--line)}
+.f span.n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.f span.s{color:var(--mute)}
+.tag{color:var(--warn);font-size:11px;border:1px solid var(--warn);border-radius:5px;padding:0 5px}
+#actions{position:sticky;bottom:0;background:var(--bg);padding:14px 0;border-top:1px solid var(--line);margin-top:16px}
+#msg{color:var(--mute);margin-top:8px;font-size:13px;min-height:18px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Photo & File Organizer</h1>
+<p class="sub">Pick a folder, preview exactly how it will be sorted, then export. Nothing is uploaded: files stay in your browser, and nothing changes until you export.</p>
+
+<div id="drop">
+  <p style="margin:0 0 12px">Drop a folder here</p>
+  <button class="pri" id="pick">Choose folder…</button>
+  <input type="file" id="inp" webkitdirectory multiple class="hide">
+</div>
+
+<div id="plan" class="hide">
+  <div id="opts">
+    <label>Photos by <select id="mode"><option value="ym">Year / Month</option><option value="y">Year only</option><option value="flat">No date folders</option></select></label>
+    <label><input type="checkbox" id="dups" checked> Separate exact duplicates</label>
+    <label><input type="checkbox" id="rec" checked> Include subfolders</label>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div id="tree"></div>
+  <div id="actions">
+    <div class="row">
+      <button class="pri" id="write">Write to a folder…</button>
+      <button id="zip">Download ZIP</button>
+      <button id="sh">Move script (Mac/Linux)</button>
+      <button id="ps">Move script (Windows)</button>
+    </div>
+    <div id="msg"></div>
+  </div>
+</div>
+</main>
+
+<script>
+const PHOTO=new Set("jpg jpeg png heic heif gif bmp tiff tif webp raw cr2 nef arw dng".split(" "));
+const VIDEO=new Set("mp4 mov avi mkv m4v wmv 3gp".split(" "));
+const CATS={Documents:"pdf doc docx txt md rtf odt xls xlsx csv ppt pptx epub",Audio:"mp3 wav flac aac m4a ogg",Archives:"zip tar gz 7z rar bz2",Code:"py js ts html css json sh c cpp java go rs"};
+const catOf={};for(const[k,v]of Object.entries(CATS))v.split(" ").forEach(e=>catOf[e]=k);
+const $=id=>document.getElementById(id);
+let items=[],moves=[],rootName="";
+
+const ext=n=>(n.includes(".")?n.split(".").pop():"").toLowerCase();
+const fmt=b=>b<1024?b+" B":b<1048576?(b/1024).toFixed(0)+" KB":b<1073741824?(b/1048576).toFixed(1)+" MB":(b/1073741824).toFixed(2)+" GB";
+
+async function exifDate(f){
+  try{
+    const b=new DataView(await f.slice(0,131072).arrayBuffer());
+    if(b.getUint16(0)!==0xFFD8)return null;
+    let o=2;
+    while(o<b.byteLength-4){
+      const m=b.getUint16(o),l=b.getUint16(o+2);
+      if(m===0xFFE1&&b.getUint32(o+4)===0x45786966){
+        const t=o+10,le=b.getUint16(t)===0x4949,g16=p=>b.getUint16(p,le),g32=p=>b.getUint32(p,le);
+        const ifd=(p,tag)=>{const n=g16(p);for(let i=0;i<n;i++){const e=p+2+i*12;if(g16(e)===tag)return g32(e+8)}return null};
+        const ascii=(p)=>{const off=t+g32(p+8);let s="";for(let i=0;i<19;i++)s+=String.fromCharCode(b.getUint8(off+i));return s};
+        const i0=t+g32(t+4),sub=ifd(i0,0x8769);let tagPos=null;
+        if(sub!==null){const s=t+sub,n=g16(s);for(let i=0;i<n;i++){const e=s+2+i*12;if(g16(e)===0x9003){tagPos=e;break}}}
+        if(tagPos===null){const n=g16(i0);for(let i=0;i<n;i++){const e=i0+2+i*12;if(g16(e)===0x0132){tagPos=e;break}}}
+        if(tagPos===null)return null;
+        const m2=ascii(tagPos).match(/^(\d{4}):(\d\d):(\d\d)/);
+        return m2&&+m2[1]>1970?{y:m2[1],m:m2[2]}:null;
+      }
+      o+=2+l;
+    }
+  }catch(e){}
+  return null;
+}
+async function sha(f){const h=await crypto.subtle.digest("SHA-256",await f.arrayBuffer());return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+
+async function load(files){
+  files=[...files].filter(f=>!f.name.startsWith("."));
+  rootName=(files[0]?.webkitRelativePath||"").split("/")[0]||"Folder";
+  $("msg").textContent="";
+  $("plan").classList.remove("hide");
+  $("tree").textContent="Reading dates…";
+  items=[];
+  for(const f of files){
+    const rel=f.webkitRelativePath||f.name,e=ext(f.name);
+    const it={f,rel:rel.split("/").slice(1).join("/")||f.name,ext:e,kind:PHOTO.has(e)?"p":VIDEO.has(e)?"v":"o"};
+    const d=new Date(f.lastModified);
+    it.date=(it.kind==="p"&&await exifDate(f))||{y:String(d.getFullYear()),m:String(d.getMonth()+1).padStart(2,"0")};
+    items.push(it);
+  }
+  build();
+}
+
+async function build(){
+  const rec=$("rec").checked,mode=$("mode").value,wantDups=$("dups").checked;
+  const use=items.filter(i=>rec||!i.rel.includes("/"));
+  // duplicates: same size, then same hash
+  const bySize={};use.forEach(i=>(bySize[i.f.size]??=[]).push(i));
+  const dupSet=new Set();
+  if(wantDups){
+    $("tree").textContent="Checking duplicates…";
+    const byHash={};
+    for(const g of Object.values(bySize)){
+      if(g.length<2)continue;
+      for(const i of g){i.h??=await sha(i.f);(byHash[i.h]??=[]).push(i)}
+    }
+    // keep the copy with the shortest path (then alphabetical); the rest go to Duplicates
+    for(const g of Object.values(byHash)){
+      if(g.length<2)continue;
+      g.sort((a,b)=>a.rel.length-b.rel.length||a.rel.localeCompare(b.rel));
+      g.slice(1).forEach(i=>dupSet.add(i));
+    }
+  }
+  const taken=new Set();moves=[];
+  for(const i of use.sort((a,b)=>a.rel.localeCompare(b.rel))){
+    let dir;
+    if(dupSet.has(i))dir="Duplicates";
+    else if(i.kind==="p"||i.kind==="v"){
+      const base=i.kind==="p"?"Photos":"Videos";
+      dir=mode==="flat"?base:mode==="y"?`${base}/${i.date.y}`:`${base}/${i.date.y}/${i.date.y}-${i.date.m}`;
+    }else dir=catOf[i.ext]||"Other";
+    const name=i.f.name,stem=name.replace(/(\.[^.]*)?$/,""),x=name.slice(stem.length);
+    let out=`${dir}/${name}`,n=1;
+    while(taken.has(out.toLowerCase()))out=`${dir}/${stem}_${n++}${x}`;
+    taken.add(out.toLowerCase());
+    moves.push({i,from:i.rel,to:out,dup:dupSet.has(i)});
+  }
+  render();
+}
+
+function render(){
+  const g={};moves.forEach(m=>(g[m.to.split("/").slice(0,-1).join("/")]??=[]).push(m));
+  const total=moves.reduce((s,m)=>s+m.i.f.size,0);
+  const cnt=k=>moves.filter(m=>m.i.kind===k&&!m.dup).length;
+  $("stats").innerHTML="";
+  [[moves.length,"files"],[fmt(total),"total size"],[cnt("p"),"photos"],[cnt("v"),"videos"],[moves.filter(m=>m.dup).length,"duplicates"],[Object.keys(g).length,"folders"]]
+   .forEach(([a,b])=>{const d=document.createElement("div");d.className="stat";d.innerHTML=`<b>${a}</b><span>${b}</span>`;$("stats").append(d)});
+  const t=$("tree");t.textContent="";
+  for(const dir of Object.keys(g).sort()){
+    const d=document.createElement("details");d.className="folder";
+    const s=document.createElement("summary"),sz=g[dir].reduce((a,m)=>a+m.i.f.size,0);
+    s.innerHTML=`<span></span><small>${g[dir].length} files · ${fmt(sz)}</small>`;s.firstChild.textContent="📁 "+dir;
+    const box=document.createElement("div");box.className="files";d.append(s,box);
+    d.addEventListener("toggle",()=>{if(!d.open||box.childElementCount)return;
+      g[dir].slice(0,200).forEach(m=>{
+        const r=document.createElement("div");r.className="f";
+        let th;if(m.i.kind==="p"&&["jpg","jpeg","png","gif","webp","bmp"].includes(m.i.ext)){th=document.createElement("img");th.src=URL.createObjectURL(m.i.f);th.loading="lazy"}else{th=document.createElement("div");th.className="ph"}
+        const n=document.createElement("span");n.className="n";n.textContent=m.from+"  →  "+m.to.split("/").pop();
+        const z=document.createElement("span");z.className="s";z.textContent=fmt(m.i.f.size);
+        r.append(th,n,z);if(m.dup){const tg=document.createElement("span");tg.className="tag";tg.textContent="duplicate";r.append(tg)}
+        box.append(r)});
+      if(g[dir].length>200){const p=document.createElement("div");p.className="f";p.textContent=`…and ${g[dir].length-200} more`;box.append(p)}
+    });
+    t.append(d);
+  }
+  if(!moves.length)t.textContent="No files found.";
+  const has=moves.length>0;["write","zip","sh","ps"].forEach(id=>$(id).disabled=!has);
+  $("write").classList.toggle("hide",typeof window.showDirectoryPicker!=="function");
+}
+
+const msg=t=>$("msg").textContent=t;
+async function saveFile(name,data){
+  const dl=await claude.use("downloads");
+  if(!dl){msg("Downloads aren't available in this view.");return false}
+  try{await dl.save({filename:name,data});return true}catch(e){msg("Save was cancelled or failed.");return false}
+}
+
+$("zip").onclick=async()=>{
+  msg("Building ZIP…");
+  try{
+    const z=new JSZip();moves.forEach(m=>z.file(m.to,m.i.f,{compression:"STORE"}));
+    const blob=await z.generateAsync({type:"blob",streamFiles:true});
+    if(await saveFile(`${rootName}-organized.zip`,blob))msg("ZIP saved. Your original folder is untouched.");
+  }catch(e){msg("Couldn't build ZIP (folder may be too large for the browser). Try a move script instead.")}
+};
+const shq=s=>"'"+s.replace(/'/g,"'\\''")+"'";
+$("sh").onclick=async()=>{
+  const dirs=[...new Set(moves.map(m=>m.to.split("/").slice(0,-1).join("/")))];
+  let s="#!/bin/sh\n# Run from INSIDE the folder you picked: sh organize.sh\nset -e\nmkdir -p Organized\n";
+  dirs.forEach(d=>s+=`mkdir -p ${shq("Organized/"+d)}\n`);
+  moves.forEach(m=>s+=`mv -n ${shq(m.from)} ${shq("Organized/"+m.to)}\n`);
+  s+='echo "Done."\n';
+  if(await saveFile("organize.sh",s))msg(`Saved. Open a terminal in "${rootName}" and run: sh organize.sh`);
+};
+$("ps").onclick=async()=>{
+  const q=s=>"'"+s.replace(/'/g,"''")+"'";
+  let s="# Run from INSIDE the folder you picked: powershell -ExecutionPolicy Bypass -File organize.ps1\n$ErrorActionPreference='Stop'\n";
+  moves.forEach(m=>{const to="Organized/"+m.to;s+=`New-Item -ItemType Directory -Force -Path ${q(to.split("/").slice(0,-1).join("/"))} | Out-Null\nMove-Item -LiteralPath ${q(m.from)} -Destination ${q(to)}\n`});
+  s+="Write-Host 'Done.'\n";
+  if(await saveFile("organize.ps1",s))msg(`Saved. Run it from inside "${rootName}".`);
+};
+$("write").onclick=async()=>{
+  try{
+    const root=await window.showDirectoryPicker({mode:"readwrite"});
+    let n=0;
+    for(const m of moves){
+      let d=root;for(const p of m.to.split("/").slice(0,-1))d=await d.getDirectoryHandle(p,{create:true});
+      const fh=await d.getFileHandle(m.to.split("/").pop(),{create:true});
+      const w=await fh.createWritable();await w.write(m.i.f);await w.close();
+      msg(`Copied ${++n} / ${moves.length}…`);
+    }
+    msg(`Done: ${n} files copied into the chosen folder. Originals are untouched.`);
+  }catch(e){msg(e.name==="AbortError"?"Cancelled.":"This browser view blocked direct folder writing. Use ZIP or a script instead.")}
+};
+
+$("pick").onclick=()=>$("inp").click();
+$("inp").onchange=e=>{if(e.target.files.length)load(e.target.files)};
+["mode","dups","rec"].forEach(id=>$(id).onchange=()=>items.length&&build());
+const drop=$("drop");
+drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};
+drop.ondragleave=()=>drop.classList.remove("over");
+drop.ondrop=async e=>{
+  e.preventDefault();drop.classList.remove("over");
+  const ents=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+  const files=[];
+  const walk=async(en,path)=>{
+    if(en.isFile){const f=await new Promise(r=>en.file(r));Object.defineProperty(f,"webkitRelativePath",{value:path+f.name});files.push(f)}
+    else{const rd=en.createReader();let b;do{b=await new Promise(r=>rd.readEntries(r));for(const c of b)await walk(c,path+en.name+"/")}while(b.length)}
+  };
+  for(const en of ents)await walk(en,en.isDirectory?"":"x/");
+  if(files.length)load(files);
+};
+</script>
+</body>
+</html>
