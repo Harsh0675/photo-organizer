@@ -1,0 +1,19 @@
+{
+  "name": "photo-file-organizer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension that sorts photos and files into date and type folders, with a preview first.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/core.test.mjs tests/files.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jszip": "3.10.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

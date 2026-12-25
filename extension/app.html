@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Photo &amp; File Organizer</title>
+  <link rel="icon" href="icons/icon48.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="brand">
+      <img src="icons/icon48.png" width="32" height="32" alt="">
+      <div>
+        <h1>Photo &amp; File Organizer</h1>
+        <p class="tagline">Sort photos and files by date and type. Preview first. Your files never leave this computer.</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="card" id="pick" aria-labelledby="pick-title">
+      <h2 id="pick-title">1. Choose a folder</h2>
+      <div class="dropzone" id="dropzone">
+        <p>Drag a folder here</p>
+        <p class="muted">or</p>
+        <button type="button" class="primary" id="chooseBtn">Choose folder…</button>
+        <input type="file" id="folderInput" webkitdirectory multiple hidden>
+      </div>
+      <p class="muted small">Nothing is moved, copied or uploaded until you choose an export below.</p>
+    </section>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div class="progress" id="planProgress" hidden><div class="bar" id="planBar"></div></div>
+
+    <section class="card" id="review" hidden aria-labelledby="review-title">
+      <div class="section-head">
+        <h2 id="review-title">2. Review the plan</h2>
+        <button type="button" id="resetBtn">Start over</button>
+      </div>
+
+      <fieldset class="options">
+        <legend class="sr-only">Sorting options</legend>
+        <label>Photos and videos by
+          <select id="layout">
+            <option value="ym">Year and month</option>
+            <option value="y">Year</option>
+            <option value="flat">No date folders</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="optDuplicates" checked> Put exact duplicates in Duplicates</label>
+        <label><input type="checkbox" id="optSubfolders" checked> Include subfolders</label>
+      </fieldset>
+
+      <div class="stats" id="stats" aria-live="polite"></div>
+
+      <div class="toolbar">
+        <label class="sr-only" for="filter">Filter files</label>
+        <input type="search" id="filter" placeholder="Filter by name or folder">
+        <button type="button" id="expandBtn">Expand all</button>
+        <button type="button" id="collapseBtn">Collapse all</button>
+      </div>
+
+      <div id="tree" class="tree"></div>
+    </section>
+
+    <section class="card" id="export" hidden aria-labelledby="export-title">
+      <h2 id="export-title">3. Export</h2>
+      <div class="exports">
+        <button type="button" class="primary" id="writeBtn">Copy into a folder…</button>
+        <button type="button" id="zipBtn">Download ZIP</button>
+        <button type="button" id="shBtn">Script for Mac / Linux</button>
+        <button type="button" id="psBtn">Script for Windows</button>
+        <button type="button" id="csvBtn">Plan as CSV</button>
+      </div>
+      <p class="muted small" id="exportHint"></p>
+      <div class="progress" id="writeProgress" hidden><div class="bar" id="writeBar"></div></div>
+      <button type="button" id="cancelBtn" hidden>Cancel copy</button>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a href="https://github.com/Harsh0675/photo-organizer/blob/main/extension/PRIVACY.md" target="_blank" rel="noopener">Privacy</a>
+    <span aria-hidden="true">·</span>
+    <a href="https://github.com/Harsh0675/photo-organizer" target="_blank" rel="noopener">Source code</a>
+  </footer>
+
+  <script src="lib/jszip.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
